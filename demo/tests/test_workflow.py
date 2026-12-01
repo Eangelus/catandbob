@@ -1,3 +1,7 @@
+from dataclasses import FrozenInstanceError
+
+import pytest
+
 from catbob_mini.audit import AuditLog
 from catbob_mini.risk import TaskProfile
 from catbob_mini.workflow import DecisionStatus, Executor, Gate, Planner
@@ -56,3 +60,38 @@ def test_blocked_execution_is_also_audited():
 
     actions = [entry.action for entry in audit.entries]
     assert actions == ["plan_created", "pending_human", "execution_blocked"]
+
+
+def test_approval_of_another_plan_is_rejected_and_audited():
+    audit, planner, gate, executor = _pipeline()
+    harmless = planner.plan("Tippfehler korrigieren", TaskProfile())
+    critical = planner.plan(
+        "Produktionsdaten loeschen",
+        TaskProfile(touches_production_data=True, reversible=False),
+    )
+    foreign_decision = gate.decide(harmless)
+
+    assert executor.execute(critical, foreign_decision) is None
+    assert audit.entries[-1].action == "execution_blocked"
+
+
+def test_identical_looking_plan_needs_its_own_approval():
+    _audit, planner, gate, executor = _pipeline()
+    first = planner.plan("Billing aendern", TaskProfile(touches_billing=True))
+    second = planner.plan("Billing aendern", TaskProfile(touches_billing=True))
+    approval = gate.decide(first, human_approved=True)
+
+    assert executor.execute(second, approval) is None
+
+
+def test_plan_profile_and_decision_are_immutable():
+    _audit, planner, gate, _executor = _pipeline()
+    plan = planner.plan("Billing aendern", TaskProfile(touches_billing=True))
+    decision = gate.decide(plan)
+
+    with pytest.raises(FrozenInstanceError):
+        decision.status = DecisionStatus.AUTO_APPROVED
+    with pytest.raises(FrozenInstanceError):
+        plan.request = "etwas anderes"
+    with pytest.raises(FrozenInstanceError):
+        plan.profile.touches_billing = False

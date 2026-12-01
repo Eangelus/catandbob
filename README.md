@@ -1,157 +1,102 @@
-# Cat & Bob — Autonome Software-Fabrik
+# Cat & Bob — KI-Agentenplattform mit Freigabe-Gate
 
-> Kuratierte Projektübersicht ohne Quellcode. Das produktive System läuft unter
-> [catandbob.de](https://catandbob.de); der vollständige Code liegt in einem privaten
-> Repository.
+**Cat plant, Bob baut, und dazwischen entscheiden feste Regeln, ob ein Mensch freigeben muss.**
 
-Cat & Bob ist eine deterministische Multi-Agent-Plattform für Software-Engineering-Prozesse:
-von der Anforderung über die Umsetzung bis zum getesteten, deploybaren Feature — mit
-nachvollziehbarer Governance statt Blackbox-Automatisierung.
+[![CI der Mini-Demo](https://github.com/Eangelus/catandbob/actions/workflows/ci.yml/badge.svg)](https://github.com/Eangelus/catandbob/actions/workflows/ci.yml)
 
-## Idee
+[Live-System](https://catandbob.de) · [Lauffähige Demo](demo/) · [Architektur-Deep-Dive](DEEP-DIVE.md) · [Kontakt](#kontakt)
 
-Zwei spezialisierte Agenten mit klar getrennter Verantwortung:
+Cat & Bob führt von der Anforderung über die Planung bis zum getesteten Ergebnis. Das Produkt
+entwickle und betreibe ich als Eigenprojekt. Der Produktivcode ist privat; hier liegen eine
+Projektübersicht, ausgewählte Code-Auszüge und eine eigenständige, testbare Demo.
 
-- **Cat** — Planung & Governance. Erstellt Lastenhefte, Vorschläge und Freigabe-Workflows.
-  Generiert selbst keinen Code.
-- **Bob** — Umsetzung. Generiert Code, schreibt und führt Tests aus, arbeitet in isolierten
-  Docker-Containern ohne Zugriff auf das Host-System.
+![Cat fragt die Anforderungen für einen Workflow ab, rechts die Felder des Lastenhefts](docs/cat-workflow.png)
 
-Zwischen beiden steht ein **Risikomodell** (R0–R4), das automatisiert entscheidet, wie viel
-menschliche bzw. Governance-Aufsicht ein Vorgang braucht — von vollautonomer Umsetzung bis
-zur zwingenden menschlichen Freigabe.
+*Screenshot der Anwendung: Cat fragt die Anforderungen ab, rechts stehen die Felder des Lastenhefts.*
 
-## Architektur (High-Level)
+## In Kürze
 
+| | |
+|---|---|
+| **Problem** | KI-generierter Code ist schnell da, aber schwer zu kontrollieren: Wer hat was entschieden, und warum? |
+| **Lösung** | Planung und Ausführung sind getrennt, dazwischen liegt eine regelbasierte Risikoeinstufung (R0–R4) |
+| **Technik** | Python, FastAPI, React, Vite, Redis, Docker, Ollama |
+| **KI** | lokales Sprachmodell; externe Endpunkte sind ohne ausdrückliches Opt-in gesperrt |
+| **Tests** | über 11.600 Testfunktionen im privaten Repository (Oktober 2026) |
+| **Betrieb** | Docker-Deployment auf eigenem Server, live unter [catandbob.de](https://catandbob.de) |
+
+## Architektur
+
+```mermaid
+flowchart LR
+    A[Anforderung] --> B[Cat: Lastenheft und Plan]
+    B --> C{Risikoeinstufung R0–R4}
+    C -->|niedriges Risiko| E[Bob: Code und Tests]
+    C -->|erhöhtes Risiko| D[Aufsicht oder menschliche Freigabe]
+    D -->|freigegeben| E
+    D -->|abgelehnt| F[Gestoppt]
+    E --> G[Isolierte Ausführung in Docker]
+    G --> H[Getestetes Ergebnis]
 ```
-Anfrage → Cat (Planung, Risikoeinstufung, Governance-Check)
-            │
-            ▼
-        Freigabe-Gate (abhängig vom Risikolevel R0–R4)
-            │
-            ▼
-        Bob (Codegenerierung, Tests, QA)
-            │
-            ▼
-        Isolierte Ausführung (Docker, kein Host-Zugriff)
-            │
-            ▼
-        Getestetes, dokumentiertes Ergebnis
-```
 
-- **Backend:** Python, FastAPI, modulare Engine-Pipeline
-- **Frontend:** React + Vite
-- **Persistenz:** SQL-Datenbank mit additiven, nachvollziehbaren Migrationen
-- **Ausführung:** Docker-isolierte Sandboxes für generierten Code, keine direkte Host-Ausführung
-- **Governance:** Audit-Logging, Policy-Engine, DSGVO-orientiertes Datenmodell (by Design)
-- **Qualitätssicherung:** automatisierte Test-Suite (Backend + Frontend) als CI-Pflicht-Gate
-  vor jedem Deploy
+- **Cat** erstellt Lastenhefte und Pläne, aber keinen Code.
+- **Bob** generiert Code, schreibt Tests und führt sie in isolierten Docker-Containern aus.
+- **Das Gate** entscheidet nach festen Regeln, wie viel Aufsicht nötig ist.
+- **Ein Agenten-Gedächtnis** (SQLite und Embeddings) stellt frühere Erfahrungen bereit.
 
-## Ausrichtung — mit Mechanismus statt nur Begriff
+## Code zum Nachprüfen
 
-Begriffe wie „deterministisch" oder „DSGVO by Design" sind ohne sichtbaren
-Mechanismus reine Behauptung. Deshalb hier je ein konkretes Beispiel dafür,
-*wie* das umgesetzt ist — nicht nur *dass* es umgesetzt ist.
-
-**„Deterministisch" heißt: feste, benannte Regeln statt Modell-Entscheidung.**
-Die Risikoeinstufung ist kein ML-Modell und kein Scoring mit Wahrscheinlichkeiten,
-sondern eine Kette einzeln benannter, einzeln testbarer Regeln. Aus der
-[Mini-Demo](demo/) (`demo/catbob_mini/risk.py`, echter Code, kein Auszug aus der
-Produktivlogik, aber dasselbe Muster):
+Die [Mini-Demo](demo/) setzt das Freigabe-Muster neu und in klein um. Ein Ausschnitt der
+Risikoregeln:
 
 ```python
-def classify_risk(task: TaskProfile) -> RiskLevel:
-    if task.touches_production_data and not task.reversible:
-        return RiskLevel.R4          # harter Ausschluss, keine Abwaegung
+if task.touches_production_data and not task.reversible:
+    return RiskLevel.R4          # harter Ausschluss, keine Abwägung
 
-    level = RiskLevel.R0
-    if not task.has_tests:
-        level = RiskLevel(min(level + 1, RiskLevel.R4))
-    if task.touches_billing:
-        level = RiskLevel(min(level + 2, RiskLevel.R4))
-    if task.touches_auth:
-        level = RiskLevel(min(level + 2, RiskLevel.R4))
-    # ... jede Regel einzeln in tests/test_risk.py abgedeckt (8 Tests)
-    return level
+level = RiskLevel.R0
+if not task.has_tests:
+    level = RiskLevel(min(level + 1, RiskLevel.R4))
+if task.touches_billing:
+    level = RiskLevel(min(level + 2, RiskLevel.R4))
 ```
 
-Zwei identische Eingaben ergeben immer dasselbe Ergebnis — das ist die gesamte
-Definition von „deterministisch" hier, nicht mehr und nicht weniger.
-*Grenze: Das zeigt das Muster in Miniaturform — nicht die tatsächliche Anzahl
-oder Komplexität der Regeln in der Produktivlogik, die bleibt privat.*
+Daran lässt sich prüfen:
 
-**„Governance statt Blackbox" heißt: das Gate kann nicht umgangen werden, weil
-die Ausführung es strukturell braucht.** Nicht Konvention („Bob hält sich an
-die Regel"), sondern Code-Struktur: `Executor.execute()` bekommt eine
-`Decision` als Pflichtparameter und verweigert die Arbeit, wenn deren Status
-nicht `AUTO_APPROVED` ist — nachlesbar in [demo/`workflow.py`](demo/catbob_mini/workflow.py).
-Für das echte, produktive Tool-Plugin-Interface siehe [DEEP-DIVE.md](DEEP-DIVE.md).
-*Grenze: Dass das Muster real funktioniert, lässt sich hier nachvollziehen —
-dass die Produktivversion exakt so und nicht anders verdrahtet ist, nicht.*
+- **Deterministisch:** Gleiche Eingaben ergeben dieselbe Risikostufe.
+- **Die Freigabe gehört zum Plan:** Der Executor lehnt eine Freigabe ab, die für einen anderen Plan
+  erteilt wurde. Pläne und Entscheidungen sind unveränderlich.
+- **Auch das Blockieren wird protokolliert:** Jede verweigerte Ausführung erzeugt einen Audit-Eintrag.
 
-**„Audit-Logging" heißt: auch eine verweigerte Ausführung erzeugt einen
-Eintrag.** Nicht nur Erfolge werden protokolliert — gerade das Blockieren ist
-der sicherheitsrelevante Fall. Der `AuditLog` in der Demo ist ein `frozen`
-Dataclass ohne `update()`-Methode: ein Eintrag lässt sich anhängen, aber nicht
-nachträglich verändern.
-*Grenze: Ob und wie vollständig produktiv wirklich jede sicherheitsrelevante
-Aktion geloggt wird, ist von außen nicht prüfbar — das Muster ist belegt, der
-Grad der produktiven Abdeckung nicht.*
+```bash
+git clone https://github.com/Eangelus/catandbob.git
+cd catandbob/demo
+pip install pytest
+python -m pytest -v
+```
 
-**„DSGVO by Design" heißt konkret:** Einwilligung (Consent) wird als eigenes,
-vom Nutzerkonto getrenntes Ereignis protokolliert (Zeitpunkt, akzeptierte
-Dokumentversion, IP), nicht nur als Ja/Nein-Flag am Konto — dieselbe
-Append-only-Logik wie beim Audit-Log oben, angewendet auf Einwilligungen statt
-auf Ausführungsentscheidungen. Sichtbarer Teil davon: die produktiv
-ausgelieferte Datenschutzerklärung unter [catandbob.de](https://catandbob.de)
-ist Teil des Produkts, nicht nur eine separate Marketing-Seite.
-*Grenze: Das beschreibt einen Mechanismus, keine Rechtsberatung und kein
-Ersatz für eine externe Datenschutzprüfung.*
+Wie der Produktivcode Tools einbindet und absichert, zeigt der [Deep Dive](DEEP-DIVE.md).
 
-**„ISO-orientiert" heißt hier: Nachvollziehbarkeit als Code-Zwang, nicht als
-Prozess-Dokument.** Der Kern von ISO 9001 ist, dass Entscheidungen begründet
-und nachvollziehbar sind — hier erzwungen dadurch, dass jede `Decision` ein
-Pflichtfeld `reason` trägt (siehe Demo-Code oben) statt in einem separaten,
-irgendwann veraltenden Handbuch zu stehen. **Das ist keine Zertifizierung** —
-es gibt kein externes Audit und kein Siegel dafür. Gemeint ist ausschließlich
-das gelebte Prinzip.
+## Was hier belegt ist und was nicht
 
-**On-Premises-fähig:** Der Kern läuft containerisiert (Docker); die einzige
-produktive Betriebsform ist ein Docker-Image-Deploy, kein verstecktes
-Cloud-Backend für die Kernfunktion.
+- **Öffentlich prüfbar:** die Demo mit Tests und CI sowie das Live-System.
+- **Von außen nicht prüfbar:** Angaben zum privaten Repository, etwa die Zahl der Tests.
+- **Nicht behauptet:** Zertifizierungen, externe Audits oder Kundenzahlen. Die Plattform orientiert
+  sich an ISO 9001, ISO/IEC 27001 und ISO/IEC 12207, ist danach aber nicht zertifiziert.
 
-Was hier bewusst **nicht** behauptet wird: eine externe Zertifizierung, ein
-unabhängiges Audit oder verifizierte Kunden-KPIs — dafür gibt es aktuell keinen
-öffentlich prüfbaren Nachweis, und unbelegte Zahlen sind hier absichtlich
-weggelassen.
+## Entstehung
 
-**Grundsätzliche Grenze dieser Seite:** Ohne Einblick in den produktiven Code
-bleibt ein Rest Vertrauensvorschuss unvermeidlich — Demo-Code und Deep-Dive
-verkleinern diesen Vorschuss (echter, lauffähiger, testbarer Beweis für das
-*Muster*), können ihn aber nicht auf null bringen. Wer das nicht ausreicht,
-sollte diese Begriffe als Positionierung lesen, nicht als Ersatz für eine
-eigene technische Prüfung (z. B. im Rahmen eines Pilotprojekts mit Einblick
-in relevante Ausschnitte).
-
-## Code-Beispiel
-
-→ [DEEP-DIVE.md](DEEP-DIVE.md) — ein konkreter Architektur-Ausschnitt (Tool-Plugin-System)
-mit Code und Begründung, statt nur Fließtext.
-
-→ [demo/](demo/) — eine eigenständige, lauffähige Mini-Demo des Governance-Gate-Musters
-(Planner/Gate/Executor + Audit-Log), mit Tests und CI-Pipeline. Kein Auszug aus dem
-produktiven Code.
-
-## Live
-
-Das produktive System ist erreichbar unter **[catandbob.de](https://catandbob.de)**.
+Cat & Bob ist KI-gestützt entwickelt (Claude von Anthropic). Ein großer Teil der Commits im privaten
+Repository nennt Claude als Co-Autor.
 
 ## Kontakt
 
-**Thomas Bernecker**
-[bernecker.thomas@gmx.de](mailto:bernecker.thomas@gmx.de)
+**Thomas Bernecker**, Fachinformatiker für Anwendungsentwicklung (IHK)
+
+[bernecker.thomas@gmx.de](mailto:bernecker.thomas@gmx.de) ·
+[LinkedIn](https://www.linkedin.com/in/thomas-bernecker) ·
+[GitHub-Profil](https://github.com/Eangelus)
 
 ---
 
-*Dieses Repository dient ausschließlich der Projektvorstellung. Es enthält bewusst keinen
-Quellcode, keine Infrastrukturdetails und keine Kundendaten.*
+**Lizenz:** Texte, Grafiken und Code-Auszüge: © 2026 Thomas Bernecker, alle Rechte vorbehalten.
+Ausgenommen ist der Ordner [`demo/`](demo/), der unter der [MIT-Lizenz](demo/LICENSE) steht.

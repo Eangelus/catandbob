@@ -20,7 +20,7 @@ class RiskLevel(IntEnum):
     R4 = 4
 
 
-@dataclass
+@dataclass(frozen=True)
 class TaskProfile:
     """Merkmale einer Aufgabe, die die Risikoeinstufung beeinflussen."""
 

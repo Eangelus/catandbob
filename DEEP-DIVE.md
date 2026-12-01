@@ -48,15 +48,15 @@ class BaseTool(ABC):
 ```
 
 Jedes Tool deklariert seine Capabilities (statt Typ-Checks im Aufrufer) und muss
-`validate_inputs()` implementieren, bevor `execute()` überhaupt erreichbar ist —
-Validierung ist damit kein optionaler Zusatzschritt, sondern Teil des Interfaces.
+`validate_inputs()` implementieren. Die Registry ruft diese Prüfung auf, bevor sie
+`execute()` des Tools startet.
 
 Die Registry macht Tools über ihre Capability statt über ihren Namen auffindbar
 und ist bewusst thread-safe, weil mehrere Anfragen parallel dieselbe Registry
 nutzen:
 
 ```python
-# Auszug aus runtime/tool_system.py
+# Gekürzter Auszug aus runtime/tool_system.py
 
 class ToolRegistry:
     def __init__(self):
@@ -78,8 +78,9 @@ class ToolRegistry:
 **Warum das zählt:** Die eigentliche Sicherheitslogik (Sandbox-Validierung,
 Prompt-Injection-Erkennung, Daten-Sanitizing, Audit-Logging) sitzt bewusst
 *außerhalb* dieser Klassen als eigene, austauschbare Komponenten, die vor bzw.
-nach `execute()` greifen — `BaseTool` selbst kennt sie nicht. Neue Tools erben
-diese Absicherung automatisch, ohne sie kennen oder reimplementieren zu müssen.
+nach `execute()` greifen — `BaseTool` selbst kennt sie nicht. Wird ein
+Tool über die Registry ausgeführt, gilt diese Absicherung, ohne dass das Tool sie
+selbst implementieren muss.
 
 ---
 

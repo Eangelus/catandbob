@@ -12,7 +12,7 @@ from .audit import AuditLog
 from .risk import RiskLevel, TaskProfile, classify_risk, requires_human_approval
 
 
-@dataclass
+@dataclass(frozen=True)
 class Plan:
     """Ergebnis der Planungsphase: was soll getan werden, mit welchem Risiko."""
 
@@ -27,8 +27,11 @@ class DecisionStatus(str, Enum):
     REJECTED = "rejected"
 
 
-@dataclass
+@dataclass(frozen=True)
 class Decision:
+    """Entscheidung fuer genau einen Plan, nachtraeglich unveraenderlich."""
+
+    plan: Plan
     status: DecisionStatus
     risk_level: RiskLevel
     reason: str
@@ -64,18 +67,21 @@ class Gate:
     def decide(self, plan: Plan, human_approved: bool = False) -> Decision:
         if not requires_human_approval(plan.risk_level):
             decision = Decision(
+                plan=plan,
                 status=DecisionStatus.AUTO_APPROVED,
                 risk_level=plan.risk_level,
                 reason=f"{plan.risk_level.name} erlaubt autonome Ausfuehrung",
             )
         elif human_approved:
             decision = Decision(
+                plan=plan,
                 status=DecisionStatus.AUTO_APPROVED,
                 risk_level=plan.risk_level,
                 reason=f"{plan.risk_level.name} -- menschliche Freigabe erteilt",
             )
         else:
             decision = Decision(
+                plan=plan,
                 status=DecisionStatus.PENDING_HUMAN,
                 risk_level=plan.risk_level,
                 reason=f"{plan.risk_level.name} erfordert menschliche Freigabe",
@@ -99,6 +105,14 @@ class Executor:
         self._audit = audit
 
     def execute(self, plan: Plan, decision: Decision) -> str | None:
+        if decision.plan is not plan:
+            self._audit.record(
+                actor="executor",
+                action="execution_blocked",
+                reason="decision belongs to a different plan",
+            )
+            return None
+
         if decision.status != DecisionStatus.AUTO_APPROVED:
             self._audit.record(
                 actor="executor",

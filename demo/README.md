@@ -61,6 +61,12 @@ for entry in audit.entries:
     print(entry.timestamp, entry.actor, entry.action, entry.reason)
 ```
 
+## Grenzen
+
+Die Freigabe gilt nur für genau den Plan, für den sie erteilt wurde, und lässt sich nicht
+nachträglich ändern. Die Demo prüft aber nicht, *wer* freigibt: Code im selben Prozess kann eine
+`Decision` selbst erzeugen. Dagegen bräuchte es Authentifizierung oder Signaturen.
+
 ## Tests & CI
 
 ```bash
@@ -70,7 +76,7 @@ ruff check .
 python -m pytest -v
 ```
 
-17 Tests, Lint + Tests laufen bei jedem Push über GitHub Actions (Badge oben).
+20 Tests, Lint + Tests laufen bei jeder Änderung an der Demo über GitHub Actions (Badge oben).
 
 ## Lizenz
 

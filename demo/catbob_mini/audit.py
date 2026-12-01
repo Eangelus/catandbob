@@ -14,7 +14,7 @@ class AuditEntry:
     action: str
     reason: str
     timestamp: str = field(
-        default_factory=lambda: datetime.now(timezone.utc).isoformat()
+        default_factory=lambda: datetime.now(timezone.utc).isoformat()  # noqa: UP017
     )
 
 
